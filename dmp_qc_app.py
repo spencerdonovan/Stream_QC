@@ -15,6 +15,7 @@ import pandas as pd
 import requests
 import streamlit as st
 from dmp_qc import check_qc_rules_all
+from generic_fetch import format_http_error
 from ptemp_qc import render_profile_dashboard
 from mrms_streamlit_app import render_mrms_dashboard
 
@@ -42,27 +43,48 @@ df_regions_norm["editingRegionNorm"] = df_regions_norm["editingRegion"].apply(
 
 def run_qc_for_triplets(selected_triplets, start, end, interval):
     all_station_results = []
+    api_error_codes = set()
+    skipped_api = []
+
     for site_triplet in selected_triplets:
         site_triplet_encoded = site_triplet.replace(":", "%3A")
         url = (
             "https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data?"
             f"stationTriplets={site_triplet_encoded}&elements=WTEQ,PREC,SNWD,SNDN&duration={interval}"
             f"&beginDate={start}&endDate={end}&periodRef=END"
-            f"&centralTendencyType=NONE&returnFlags=false&returnOriginalValues=true&returnSuspectData=true"
+            "&centralTendencyType=NONE&returnFlags=false&returnOriginalValues=true&returnSuspectData=true"
         )
         api = requests.get(url)
+
         if api.status_code == 200:
             data = api.json()
             if data:
                 all_station_results.append(
                     {"stationTriplet": site_triplet, "data": data})
+            else:
+                skipped_api.append({
+                    "stationTriplet": site_triplet,
+                    "reason": "No data returned",
+                })
         else:
-            st.warning(f"API error {api.status_code} for {site_triplet}")
+            api_error_codes.add(api.status_code)
+            skipped_api.append({
+                "stationTriplet": site_triplet,
+                "reason": f"API error {api.status_code}",
+            })
 
-    if not all_station_results:
-        return None
+    results = check_qc_rules_all(all_station_results, df_regions)
 
-    return check_qc_rules_all(all_station_results, df_regions)
+    if skipped_api:
+        skipped_api_df = pd.DataFrame(skipped_api)
+        existing_skipped = results["skipped"]
+        if existing_skipped is not None and not existing_skipped.empty:
+            results["skipped"] = pd.concat(
+                [existing_skipped, skipped_api_df], ignore_index=True)
+        else:
+            results["skipped"] = skipped_api_df
+
+    return results, sorted(api_error_codes)
 
 
 def qc_tab_ui(show_sidebar: bool):
@@ -133,11 +155,8 @@ def qc_tab_ui(show_sidebar: bool):
         st.info('No stations selected. Enter a region, config, or triplet list.')
         return
 
-    results = run_qc_for_triplets(
+    results, api_error_codes = run_qc_for_triplets(
         selected_triplets, start.isoformat(), end.isoformat(), interval)
-    if results is None:
-        st.warning('No data returned from API for selected stations/date range.')
-        return
 
     def show_section(title, df):
         st.subheader(title)
@@ -158,6 +177,18 @@ def qc_tab_ui(show_sidebar: bool):
     show_section(
         'Rule Z Violations: Occurrences where rho_snow = inf.', results.get('ruleZ'))
     show_section('Skipped Stations', results.get('skipped'))
+
+    if api_error_codes:
+        error_rows = []
+        for status_code in api_error_codes:
+            _, description = format_http_error(status_code)
+            error_rows.append({
+                "Code": status_code,
+                "Description": description,
+            })
+
+        st.subheader("API Error Reference")
+        st.dataframe(pd.DataFrame(error_rows), hide_index=True)
 
 
 def profile_tab_ui(show_sidebar: bool):

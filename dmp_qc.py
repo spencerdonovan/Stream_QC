@@ -81,7 +81,7 @@ def check_qc_rules_all(all_station_results, df_regions):
             except Exception:
                 stationName = "Unknown"
 
-            # Rule 1
+            # Rule 1: No decrease in accumulated precipitation.
             if not prec_df.empty:
                 prec_df = prec_df.sort_values("date")
                 prec_df["PREC_diff"] = prec_df["value_PREC"].diff()
@@ -90,7 +90,7 @@ def check_qc_rules_all(all_station_results, df_regions):
                 rule1["stationName"] = stationName
                 all_rule1.append(rule1)
 
-            # Rule 3
+            # Rule 3: No increase in SWE without corresponding increase in precipitation.
             if not prec_df.empty and not wteq_df.empty:
                 merged_pw = prec_df.merge(
                     wteq_df, on="date", how="inner").sort_values("date")
@@ -102,7 +102,7 @@ def check_qc_rules_all(all_station_results, df_regions):
                 rule3["stationName"] = stationName
                 all_rule3.append(rule3)
 
-            # Rule 4
+            # Rule 4: No increase in snow depth without corresponding increase in SWE.
             if not snwd_df.empty and not wteq_df.empty:
                 merged_sw = snwd_df.merge(
                     wteq_df, on="date", how="inner").sort_values("date")
@@ -123,6 +123,7 @@ def check_qc_rules_all(all_station_results, df_regions):
                 ruleZ["stationTriplet"] = stationTriplet
                 ruleZ["stationName"] = stationName
                 all_ruleZ.append(ruleZ)
+
 
         except Exception as e:
             skipped_log.append({"stationTriplet": station_result.get("stationTriplet", f"index_{station_index}"),
