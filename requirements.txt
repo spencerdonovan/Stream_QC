@@ -23,6 +23,7 @@ matplotlib>=3.8.0
 # Pinning for Version Compatibility
 numpy<2
 pandas<2.2
+pyarrow<23
 
 # AWS Cloud Storage Data Access
 boto3
